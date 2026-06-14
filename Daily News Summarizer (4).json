@@ -1,0 +1,261 @@
+{
+  "name": "Daily News Summarizer",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $json.model }}"
+            },
+            {
+              "name": "messages",
+              "value": "={{ $json.messages }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2672,
+        1616
+      ],
+      "id": "db370ec3-49c1-4c98-b1c3-5853b4683471",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "fwG05jghFjmDz0vX",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en",
+        "options": {
+          "ignoreSSL": false
+        }
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        2224,
+        1616
+      ],
+      "id": "dea84e93-6f52-498e-97a2-9911a1d40829",
+      "name": "RSS Read"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 19,
+              "triggerAtMinute": 29
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        1984,
+        1616
+      ],
+      "id": "a23598df-beb7-4560-99de-be2ecd3c6452",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const articles = $input.all().map(item => item.json);\n\nconst headlines = articles.map(a => `- ${a.title}`).join('\\n');\n\nreturn [{\n  json: {\n    model: \"llama-3.3-70b-versatile\",\n    messages: [\n      {\n        role: \"system\",\n        content: \"You are a news briefing assistant. Structure your response using exactly these four bold section headers:\\n\\n**GLOBAL NEWS**\\n**US NEWS**\\n**OTHER NEWS**\\n**SCIENCE AND HEALTH**\\n\\nUnder each header, write 3-5 bullet points (each starting with a hyphen -) summarizing the most relevant headlines for that category. Be concise — one sentence per bullet. If there are no headlines for a section, write a single bullet saying no major updates. Do not add any other headers, sections, or prose outside the bullets.\"\n      },\n      {\n        role: \"user\",\n        content: `Summarize these news headlines into a structured daily briefing:\\n\\n${headlines}`\n      }\n    ]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2432,
+        1616
+      ],
+      "id": "333912b3-8ccf-4e48-9e39-29bbbf08e534",
+      "name": "Organize News"
+    },
+    {
+      "parameters": {
+        "sendTo": "charith.edara@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3296,
+        1616
+      ],
+      "id": "d5b8fd17-11f3-4150-8627-2e512eb484a0",
+      "name": "Send a message",
+      "webhookId": "b8e7dde9-6a5d-462d-ae47-a493bac9bc76",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "1XMx5GhQ9gbvMYTO",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const summaryText = $input.item.json.summary || \"\";\nconst sourceArticles = $input.item.json.articles || [];\nconst tokenCount = $input.item.json.tokensUsed || 0;\nconst formattedDate = $input.item.json.today || new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });\n\nfunction extractBullets(text, keyword) {\n  const lines = text.split('\\n');\n  let capturing = false;\n  let bullets = [];\n  for (let line of lines) {\n    const trimmed = line.trim();\n    if (trimmed.toLowerCase().startsWith(`**${keyword.toLowerCase()}`)) { capturing = true; continue; }\n    if (capturing && trimmed.startsWith('**')) break;\n    if (capturing && (trimmed.startsWith('-') || trimmed.startsWith('•'))) {\n      bullets.push(trimmed.replace(/^[-•]\\s*/, '').trim());\n    }\n  }\n  return bullets.length > 0 ? bullets : ['No major updates in this category today.'];\n}\n\nconst sections = [\n  { key: 'GLOBAL NEWS',        emoji: '🌍', label: 'Global News',        accent: '#1a56db', accentLight: '#e8f0fe' },\n  { key: 'US NEWS',            emoji: '🇺🇸', label: 'US News',            accent: '#c81e1e', accentLight: '#fde8e8' },\n  { key: 'OTHER NEWS',         emoji: '📡', label: 'Other News',         accent: '#7e3af2', accentLight: '#edebfe' },\n  { key: 'SCIENCE AND HEALTH', emoji: '🔬', label: 'Science & Health',   accent: '#057a55', accentLight: '#def7ec' },\n];\n\nfunction buildSection(s, bullets) {\n  const bulletHtml = bullets.map(b => `\n              <tr>\n                <td style=\"padding:0;vertical-align:top;width:20px;\">\n                  <span style=\"display:block;width:6px;height:6px;border-radius:50%;background:${s.accent};margin-top:7px;margin-right:10px;\"></span>\n                </td>\n                <td style=\"padding:0 0 10px 0;font-size:14px;line-height:1.65;color:#374151;\">${b}</td>\n              </tr>`).join('');\n\n  return `\n          <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:16px;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;\">\n            <tr>\n              <td style=\"background:${s.accentLight};padding:12px 20px;border-bottom:1px solid #e5e7eb;\">\n                <table cellpadding=\"0\" cellspacing=\"0\"><tr>\n                  <td style=\"width:28px;vertical-align:middle;\">\n                    <span style=\"font-size:16px;line-height:1;\">${s.emoji}</span>\n                  </td>\n                  <td style=\"vertical-align:middle;\">\n                    <span style=\"font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${s.accent};\">${s.label}</span>\n                  </td>\n                </tr></table>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"background:#ffffff;padding:16px 20px;\">\n                <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n                  ${bulletHtml}\n                </table>\n              </td>\n            </tr>\n          </table>`;\n}\n\nlet sectionsHtml = '';\nfor (const s of sections) {\n  sectionsHtml += buildSection(s, extractBullets(summaryText, s.key));\n}\n\nlet articlesHtml = '';\nconst badgeMap = [\n  { match: 'reuters', color: '#b45309', bg: '#fef3c7' },\n  { match: 'ap',      color: '#c81e1e', bg: '#fde8e8' },\n  { match: 'bbc',     color: '#1a56db', bg: '#e8f0fe' },\n  { match: 'npr',     color: '#057a55', bg: '#def7ec' },\n  { match: 'times',   color: '#7e3af2', bg: '#edebfe' },\n  { match: 'bloomberg', color: '#1a56db', bg: '#e8f0fe' },\n  { match: 'cnn',     color: '#c81e1e', bg: '#fde8e8' },\n  { match: 'wsj',     color: '#b45309', bg: '#fef3c7' },\n];\n\nif (sourceArticles.length > 0) {\n  sourceArticles.forEach((article, index) => {\n    const sourceName = article.source || 'News';\n    const articleTitle = article.title || 'Read article';\n    const articleUrl = article.link || '#';\n    const rowBg = index % 2 === 0 ? '#ffffff' : '#f9fafb';\n    const found = badgeMap.find(b => sourceName.toLowerCase().includes(b.match));\n    const badgeColor = found ? found.color : '#4b5563';\n    const badgeBg   = found ? found.bg    : '#f3f4f6';\n    articlesHtml += `\n            <tr style=\"background:${rowBg};\">\n              <td style=\"padding:10px 16px;border-bottom:1px solid #f3f4f6;width:110px;vertical-align:middle;\">\n                <span style=\"display:inline-block;padding:2px 10px;border-radius:100px;font-size:11px;font-weight:700;background:${badgeBg};color:${badgeColor};white-space:nowrap;\">${sourceName}</span>\n              </td>\n              <td style=\"padding:10px 16px;border-bottom:1px solid #f3f4f6;vertical-align:middle;\">\n                <a href=\"${articleUrl}\" style=\"font-size:13px;color:#111827;text-decoration:none;line-height:1.5;\">${articleTitle}</a>\n              </td>\n              <td style=\"padding:10px 12px;border-bottom:1px solid #f3f4f6;width:24px;vertical-align:middle;text-align:right;\">\n                <a href=\"${articleUrl}\" style=\"color:#9ca3af;text-decoration:none;font-size:16px;\" aria-label=\"Open article\">&#8599;</a>\n              </td>\n            </tr>`;\n  });\n} else {\n  articlesHtml = `<tr><td colspan=\"3\" style=\"padding:20px;text-align:center;color:#9ca3af;font-size:13px;\">No source articles available.</td></tr>`;\n}\n\nconst articleCount = sourceArticles.length;\nconst [dayOfWeek, ...restDate] = formattedDate.split(', ');\n\nconst fullHtmlEmail = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">\n<meta name=\"color-scheme\" content=\"light\">\n<title>Daily News Brief</title>\n</head>\n<body style=\"margin:0;padding:0;background-color:#2596be;-webkit-font-smoothing:antialiased;\">\n\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#2596be;padding:40px 20px;\">\n  <tr><td align=\"center\">\n\n    <table role=\"presentation\" width=\"700\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:700px;width:100%;\">\n\n      <!-- TOP BAR -->\n      <tr>\n        <td style=\"background:#0f172a;border-radius:16px 16px 0 0;padding:32px 40px 28px;\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n            <tr>\n              <td style=\"vertical-align:middle;\">\n                <p style=\"margin:0 0 4px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:2.5px;text-transform:uppercase;color:#64748b;\">Daily Intelligence Brief</p>\n                <h1 style=\"margin:0 0 6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:28px;font-weight:700;color:#f8fafc;letter-spacing:-0.5px;\">📰 News Brief</h1>\n                <p style=\"margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;color:#94a3b8;\">${formattedDate}</p>\n              </td>\n              <td style=\"vertical-align:middle;text-align:right;white-space:nowrap;padding-left:24px;\">\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"display:inline-table;\">\n                  <tr>\n                    <td style=\"background:#1e293b;border:1px solid #334155;border-radius:10px;padding:12px 20px;text-align:center;\">\n                      <p style=\"margin:0;font-family:monospace;font-size:20px;font-weight:700;color:#f8fafc;letter-spacing:-0.5px;\">${tokenCount.toLocaleString()}</p>\n                      <p style=\"margin:3px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:#475569;\">tokens</p>\n                    </td>\n                    <td style=\"background:#1e293b;border:1px solid #334155;border-radius:10px;padding:12px 20px;text-align:center;margin-left:8px;\">\n                      <p style=\"margin:0;font-family:monospace;font-size:20px;font-weight:700;color:#f8fafc;\">${articleCount}</p>\n                      <p style=\"margin:3px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:10px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:#475569;\">sources</p>\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n\n      <!-- THIN ACCENT BAR -->\n      <tr>\n        <td style=\"height:4px;background:linear-gradient(90deg,#3b82f6 0%,#8b5cf6 35%,#ec4899 65%,#f59e0b 100%);\"></td>\n      </tr>\n\n      <!-- MAIN BODY -->\n      <tr>\n        <td style=\"background:#ffffff;padding:36px 40px;\">\n\n          <!-- AI SUMMARY HEADER -->\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:24px;\">\n            <tr>\n              <td style=\"border-bottom:2px solid #f1f5f9;padding-bottom:16px;\">\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td style=\"background:#0f172a;border-radius:6px;padding:5px 14px;vertical-align:middle;\">\n                      <span style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#f8fafc;\">🤖 AI Summary</span>\n                    </td>\n                    <td style=\"padding-left:12px;vertical-align:middle;\">\n                      <span style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#94a3b8;\">Powered by Groq LLaMA 3.3 · 70B</span>\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n          </table>\n\n          <!-- 2-COLUMN SECTION GRID (top 2) -->\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:16px;\">\n            <tr>\n              <td width=\"50%\" style=\"vertical-align:top;padding-right:8px;\">\n                ${buildSection(sections[0], extractBullets(summaryText, sections[0].key)).replace(/^\\s+/gm,'').replace(/\\n/g,'')}\n              </td>\n              <td width=\"50%\" style=\"vertical-align:top;padding-left:8px;\">\n                ${buildSection(sections[1], extractBullets(summaryText, sections[1].key)).replace(/^\\s+/gm,'').replace(/\\n/g,'')}\n              </td>\n            </tr>\n          </table>\n\n          <!-- 2-COLUMN SECTION GRID (bottom 2) -->\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:32px;\">\n            <tr>\n              <td width=\"50%\" style=\"vertical-align:top;padding-right:8px;\">\n                ${buildSection(sections[2], extractBullets(summaryText, sections[2].key)).replace(/^\\s+/gm,'').replace(/\\n/g,'')}\n              </td>\n              <td width=\"50%\" style=\"vertical-align:top;padding-left:8px;\">\n                ${buildSection(sections[3], extractBullets(summaryText, sections[3].key)).replace(/^\\s+/gm,'').replace(/\\n/g,'')}\n              </td>\n            </tr>\n          </table>\n\n          <!-- DIVIDER -->\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:28px;\">\n            <tr>\n              <td style=\"height:1px;background:#eef1f6;font-size:0;line-height:0;\">&nbsp;</td>\n            </tr>\n          </table>\n\n          <!-- SOURCE ARTICLES HEADER -->\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:16px;\">\n            <tr>\n              <td>\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td style=\"background:#064e3b;border-radius:6px;padding:5px 14px;vertical-align:middle;\">\n                      <span style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#d1fae5;\">🔗 Source Articles</span>\n                    </td>\n                    <td style=\"padding-left:12px;vertical-align:middle;\">\n                      <span style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#94a3b8;\">${articleCount} articles from Google News RSS</span>\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n          </table>\n\n          <!-- ARTICLES TABLE -->\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;\">\n            <tr style=\"background:#f8fafc;\">\n              <td style=\"padding:8px 16px;border-bottom:1px solid #e5e7eb;width:110px;\">\n                <span style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#9ca3af;\">Source</span>\n              </td>\n              <td style=\"padding:8px 16px;border-bottom:1px solid #e5e7eb;\">\n                <span style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#9ca3af;\">Headline</span>\n              </td>\n              <td style=\"padding:8px 12px;border-bottom:1px solid #e5e7eb;width:24px;\"></td>\n            </tr>\n            ${articlesHtml}\n          </table>\n\n        </td>\n      </tr>\n\n      <!-- FOOTER -->\n      <tr>\n        <td style=\"background:#0f172a;border-radius:0 0 16px 16px;padding:20px 40px;\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n            <tr>\n              <td style=\"vertical-align:middle;\">\n                <p style=\"margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#475569;\">\n                  Generated by <strong style=\"color:#94a3b8;\">n8n</strong> &nbsp;·&nbsp; <strong style=\"color:#94a3b8;\">Groq LLaMA 3.3</strong> &nbsp;·&nbsp; Google News RSS\n                </p>\n              </td>\n              <td style=\"text-align:right;vertical-align:middle;\">\n                <p style=\"margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#334155;\">🤖 Automated Daily Brief</p>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n\n    </table>\n\n  </td></tr>\n</table>\n\n</body>\n</html>`;\n\nreturn {\n  json: {\n    subject: `📰 Daily News Brief — ${formattedDate}`,\n    html: fullHtmlEmail,\n    summary: summaryText,\n    today: formattedDate\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3088,
+        1616
+      ],
+      "id": "e1318ad6-3d23-46da-8290-7ca593480222",
+      "name": "Email Builder"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2784,
+        1376
+      ],
+      "id": "0e2de49f-2dbd-43d9-b924-b51c8114e337",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\n\n// Get Groq data from the first item (they all have it)\nconst groq = allItems[0].json;\nconst summary = groq.choices[0].message.content;\nconst tokensUsed = groq.usage.total_tokens;\nconst today = new Date().toLocaleDateString('en-US', { \n  weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' \n});\n\n// Every item has title+link from RSS, extract unique articles\nconst seen = new Set();\nconst articles = allItems\n  .filter(item => item.json.title && item.json.link)\n  .filter(item => {\n    if (seen.has(item.json.guid)) return false;\n    seen.add(item.json.guid);\n    return true;\n  })\n  .map(item => ({\n    title: item.json.title.split(' - ').slice(0, -1).join(' - '),\n    link: item.json.link,\n    source: item.json.title.split(' - ').pop().trim()\n  }));\n\nconst fetchErrors = [];\n\nreturn [{ json: { summary, today, tokensUsed, articles, fetchErrors } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2896,
+        1616
+      ],
+      "id": "c86d8aad-85f0-41d4-b220-30ef759ab173",
+      "name": "parse groq response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "RSS Read": {
+      "main": [
+        [
+          {
+            "node": "Organize News",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Organize News": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Builder": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "parse groq response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "parse groq response": {
+      "main": [
+        [
+          {
+            "node": "Email Builder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "60df0d2a-000d-4221-85fa-e65fc9866930",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "734ab37eb2fbd4ddc652a44fd8a64cd26e3b4eab8257496d4f7043678bac4e94"
+  },
+  "id": "B7p19dcmYdhAiUGu",
+  "tags": []
+}
