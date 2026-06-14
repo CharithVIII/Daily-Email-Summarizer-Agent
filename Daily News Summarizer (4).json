@@ -97,7 +97,7 @@
     },
     {
       "parameters": {
-        "sendTo": "charith.edara@gmail.com",
+        "sendTo": "enter_your_email",
         "subject": "={{ $json.subject }}",
         "message": "={{ $json.html }}",
         "options": {}
